@@ -66,6 +66,32 @@ func init() {
 	scriptConfigStringLock = sync.Mutex{}
 }
 
+// apiBasePathFromPublicURL returns the base path the frontend should use to reach the api,
+// derived from service.publicurl but stripped of its scheme and host.
+//
+// The api is always served from the same origin as the frontend, so baking the absolute
+// public url into index.html would pin every client to that one host and turn requests from
+// any other address (reverse proxy, vpn, lan ip) into cross-origin ones which then fail.
+// Keeping only the path preserves subpath deployments while staying host agnostic.
+func apiBasePathFromPublicURL() string {
+	basePath := "/"
+
+	if publicURL := config.ServicePublicURL.GetString(); publicURL != "" {
+		if parsed, err := url.Parse(publicURL); err == nil && parsed.Path != "" {
+			basePath = parsed.Path
+		}
+	}
+
+	if !strings.HasPrefix(basePath, "/") {
+		basePath = "/" + basePath
+	}
+	if !strings.HasSuffix(basePath, "/") {
+		basePath += "/"
+	}
+
+	return basePath
+}
+
 func serveIndexFile(c *echo.Context, assetFs http.FileSystem) (err error) {
 	index, err := assetFs.Open(path.Join(rootPath, indexFile))
 	if err != nil {
@@ -108,12 +134,7 @@ func serveIndexFile(c *echo.Context, assetFs http.FileSystem) (err error) {
 
 		scriptConfigString = strings.ReplaceAll(buf.String(), `<div id="app"></div>`, `<div id="app"></div>`+scriptConfig)
 
-		publicURL := config.ServicePublicURL.GetString()
-		if publicURL == "" {
-			publicURL = "/"
-		}
-
-		scriptConfigString = strings.ReplaceAll(scriptConfigString, "'/api/v1'", "'"+publicURL+"api/v1'")
+		scriptConfigString = strings.ReplaceAll(scriptConfigString, "'/api/v1'", "'"+apiBasePathFromPublicURL()+"api/v1'")
 	}
 
 	reader := strings.NewReader(scriptConfigString)
