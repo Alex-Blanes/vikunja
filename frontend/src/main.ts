@@ -14,6 +14,8 @@ import './registerServiceWorker'
 // i18n
 import {getBrowserLanguage, i18n, setLanguage} from './i18n'
 
+import {API_URL_EXPLICIT_STORAGE_KEY, API_URL_STORAGE_KEY} from '@/helpers/checkAndSetApiUrl'
+
 declare global {
 	interface Window {
 		API_URL: string;
@@ -24,10 +26,18 @@ declare global {
 	}
 }
 
-// Check if we have an api url in local storage and use it if that's the case
-const apiUrlFromStorage = localStorage.getItem('API_URL')
-if (apiUrlFromStorage !== null) {
+// Check if we have an api url in local storage and use it if that's the case.
+// Only a url the user picked on purpose overrides the one index.html shipped — and in the desktop
+// app, where index.html ships none, the stored one is the only source. A stored url that was merely
+// derived from an earlier visit is dropped: it pins the client to whatever host that visit happened
+// to resolve to, which is how a deployment reachable under several addresses ends up telling you it
+// talks to the wrong one.
+const apiUrlFromStorage = localStorage.getItem(API_URL_STORAGE_KEY)
+const apiUrlIsExplicit = localStorage.getItem(API_URL_EXPLICIT_STORAGE_KEY) === 'true'
+if (apiUrlFromStorage !== null && (apiUrlIsExplicit || window.API_URL === '')) {
 	window.API_URL = apiUrlFromStorage
+} else if (apiUrlFromStorage !== null) {
+	localStorage.removeItem(API_URL_STORAGE_KEY)
 }
 
 // Make sure the api url does not contain a / at the end

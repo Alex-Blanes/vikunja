@@ -5,6 +5,13 @@ const API_PATH_SUFFIX = '/api/v1'
 
 export const ERROR_NO_API_URL = 'noApiUrlProvided'
 
+export const API_URL_STORAGE_KEY = 'API_URL'
+// Marks the stored api url as one the user (or the desktop app) picked on purpose, as opposed to
+// one we merely derived from the url index.html shipped. Only explicit urls are worth remembering:
+// a derived one would outlive the deployment it was derived from and keep sending the client to a
+// host that may no longer be the right one — or reachable at all.
+export const API_URL_EXPLICIT_STORAGE_KEY = 'API_URL_EXPLICIT'
+
 export class NoApiUrlProvidedError extends Error {
 	constructor() {
 		super()
@@ -38,7 +45,13 @@ function hasApiPath(pathname: string): boolean {
 	return clean.endsWith(API_PATH_SUFFIX)
 }
 
-export const checkAndSetApiUrl = (pUrl: string | undefined | null): Promise<string> => {
+/**
+ * Whether a successfully checked url should be remembered across reloads.
+ * 'explicit' persists it, 'none' only sets it for the current session.
+ */
+export type ApiUrlPersistence = 'explicit' | 'none'
+
+export const checkAndSetApiUrl = (pUrl: string | undefined | null, persistence: ApiUrlPersistence = 'explicit'): Promise<string> => {
 	let url = pUrl
 	if (url === '' || url === null || typeof url === 'undefined') {
 		throw new NoApiUrlProvidedError()
@@ -118,7 +131,10 @@ export const checkAndSetApiUrl = (pUrl: string | undefined | null): Promise<stri
 		})
 		.then(success => {
 			if (success) {
-				localStorage.setItem('API_URL', window.API_URL)
+				if (persistence === 'explicit') {
+					localStorage.setItem(API_URL_STORAGE_KEY, window.API_URL)
+					localStorage.setItem(API_URL_EXPLICIT_STORAGE_KEY, 'true')
+				}
 				return window.API_URL
 			}
 
