@@ -34,7 +34,6 @@
 				type="text"
 				autocomplete="username"
 				:error="usernameValid ? null : $t('user.auth.usernameRequired')"
-				@keyup.enter="submit"
 				@focusout="validateUsernameField()"
 			/>
 			<div class="field">
@@ -55,7 +54,6 @@
 					v-model="password"
 					:validate-initially="validatePasswordInitially"
 					:validate-min-length="false"
-					@submit="submit"
 				/>
 			</div>
 			<FormField
@@ -69,16 +67,18 @@
 				required
 				type="text"
 				inputmode="numeric"
-				@keyup.enter="submit"
 			/>
 			<FormCheckbox
 				v-model="rememberMe"
 				:label="$t('user.auth.remember')"
 			/>
 
+			<!-- A real submit button (instead of a click handler) so the browser fires the
+			     form's submit event, which is what password managers listen for to offer
+			     saving the credentials. -->
 			<XButton
 				:loading="isLoading"
-				@click="submit"
+				type="submit"
 			>
 				{{ $t('user.auth.login') }}
 			</XButton>
