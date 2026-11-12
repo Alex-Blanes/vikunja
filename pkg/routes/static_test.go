@@ -101,10 +101,10 @@ func TestInjectAPIURL(t *testing.T) {
 	}{
 		{publicURL: "", want: "window.API_URL = ''"},
 		{publicURL: "/", want: "window.API_URL = ''"},
-		{publicURL: "https://vikunja.example", want: "window.API_URL = 'https://vikunja.example'"},
-		{publicURL: "https://vikunja.example/", want: "window.API_URL = 'https://vikunja.example'"},
-		{publicURL: "https://example.com/vikunja/", want: "window.API_URL = 'https://example.com/vikunja'"},
-		{publicURL: "https://example.com/it's/", want: `window.API_URL = 'https://example.com/it\'s'`},
+		{publicURL: "https://vikunja.example", want: "window.API_URL = ''"},
+		{publicURL: "https://vikunja.example/", want: "window.API_URL = ''"},
+		{publicURL: "https://example.com/vikunja/", want: "window.API_URL = '/vikunja'"},
+		{publicURL: "https://example.com/it's/", want: `window.API_URL = '/it\'s'`},
 	}
 
 	for _, tt := range tests {

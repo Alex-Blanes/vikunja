@@ -23,6 +23,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -122,9 +123,17 @@ func serveIndexFile(c *echo.Context, assetFs http.FileSystem) (err error) {
 	return serveFile(c, reader, info, "")
 }
 
-// injectAPIURL points the frontend at the public URL. The frontend appends the
-// /api/vN suffix itself; an empty value means the frontend's own origin.
+// injectAPIURL points the frontend at the path of the public URL. The frontend
+// appends the /api/vN suffix itself; an empty value means the frontend's own origin.
+//
+// Only the path is kept: the api is always served from the same origin as the
+// frontend, and baking in scheme and host would pin every client to that one
+// host, so clients arriving by any other address (lan ip, vpn, reverse proxy)
+// would make cross-origin requests that fail. The path keeps subpath deployments.
 func injectAPIURL(index, publicURL string) string {
+	if parsed, err := url.Parse(publicURL); err == nil {
+		publicURL = parsed.Path
+	}
 	apiURL := template.JSEscapeString(strings.TrimSuffix(publicURL, "/"))
 	return strings.Replace(index, "window.API_URL = ''", "window.API_URL = '"+apiURL+"'", 1)
 }
