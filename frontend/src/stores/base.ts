@@ -109,7 +109,9 @@ export const useBaseStore = defineStore('base', () => {
 				return
 			}
 
-			await checkAndSetApiUrl(window.API_URL)
+			// Derived from what the server put in index.html, so it must not be persisted:
+			// it is only valid for the host this page was loaded from.
+			await checkAndSetApiUrl(window.API_URL, 'none')
 			await authStore.checkAuth()
 		} catch (e: unknown) {
 			if (e instanceof NoApiUrlProvidedError) {

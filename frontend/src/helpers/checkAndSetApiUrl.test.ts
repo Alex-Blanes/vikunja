@@ -69,6 +69,24 @@ describe('checkAndSetApiUrl query lifecycle', () => {
 		expect(localStorage.getItem('API_URL')).toBe('http://localhost:3000')
 	})
 
+	it('does not persist a url derived from index.html', async () => {
+		window.API_URL = ''
+		mocks.update.mockResolvedValue(true)
+
+		await expect(checkAndSetApiUrl('', 'none')).resolves.toBe('http://localhost:3000')
+
+		expect(localStorage.getItem('API_URL')).toBeNull()
+		expect(localStorage.getItem('API_URL_EXPLICIT')).toBeNull()
+	})
+
+	it('marks an explicitly chosen url as such', async () => {
+		mocks.update.mockResolvedValue(true)
+
+		await checkAndSetApiUrl('https://new.example.com')
+
+		expect(localStorage.getItem('API_URL_EXPLICIT')).toBe('true')
+	})
+
 	it('keeps pending queries when a legacy URL resolves to the same server', async () => {
 		window.API_URL = 'https://old.example.com/api/v1'
 		mocks.update.mockResolvedValue(true)

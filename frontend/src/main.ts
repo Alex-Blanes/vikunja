@@ -8,6 +8,8 @@ import App from './App.vue'
 import {error, success} from './message'
 import {configureApiClient} from './client/http'
 import {normalizeApiUrl} from './helpers/apiUrl'
+import {API_URL_EXPLICIT_STORAGE_KEY, API_URL_STORAGE_KEY} from './helpers/checkAndSetApiUrl'
+import {isDesktopApp} from './helpers/desktopAuth'
 import {queryClient} from './client/queryClient'
 
 // Notifications
@@ -29,10 +31,20 @@ declare global {
 	}
 }
 
-const apiUrlFromStorage = localStorage.getItem('API_URL')
+// Only a url picked on purpose (or the desktop app's, where index.html ships none) overrides the
+// one index.html shipped. A stored url merely derived from an earlier visit is dropped: it pins the
+// client to whatever host that visit resolved to.
+const storedApiUrl = localStorage.getItem(API_URL_STORAGE_KEY)
+const apiUrlFromStorage = storedApiUrl !== null
+	&& (localStorage.getItem(API_URL_EXPLICIT_STORAGE_KEY) === 'true' || isDesktopApp())
+	? storedApiUrl
+	: null
+if (storedApiUrl !== null && apiUrlFromStorage === null) {
+	localStorage.removeItem(API_URL_STORAGE_KEY)
+}
 window.API_URL = normalizeApiUrl(apiUrlFromStorage ?? window.API_URL)
 if (apiUrlFromStorage !== null && apiUrlFromStorage !== window.API_URL) {
-	localStorage.setItem('API_URL', window.API_URL)
+	localStorage.setItem(API_URL_STORAGE_KEY, window.API_URL)
 }
 configureApiClient()
 

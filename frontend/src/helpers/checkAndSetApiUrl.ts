@@ -14,6 +14,16 @@ const API_DEFAULT_PORT = '3456'
 
 export const ERROR_NO_API_URL = 'noApiUrlProvided'
 
+export const API_URL_STORAGE_KEY = 'API_URL'
+// Marks the stored api url as one the user (or the desktop app) picked on purpose, as opposed to
+// one merely derived from what index.html shipped. Only explicit urls are worth remembering: a
+// derived one outlives the visit it came from and pins the client to whatever host that visit
+// resolved to, which breaks deployments reachable under several addresses (lan ip, vpn, proxy).
+export const API_URL_EXPLICIT_STORAGE_KEY = 'API_URL_EXPLICIT'
+
+/** 'explicit' remembers a successfully checked url across reloads, 'none' only for this session. */
+export type ApiUrlPersistence = 'explicit' | 'none'
+
 function candidateUrls(pUrl: string): string[] {
 	let url = normalizeApiUrl(pUrl)
 	if (url === '' || url.startsWith('/')) {
@@ -47,7 +57,10 @@ function resolveApiRoot(url: string): string | null {
 	}
 }
 
-export const checkAndSetApiUrl = (pUrl: string | undefined | null): Promise<string> => {
+export const checkAndSetApiUrl = (
+	pUrl: string | undefined | null,
+	persistence: ApiUrlPersistence = 'explicit',
+): Promise<string> => {
 	if (pUrl === null || typeof pUrl === 'undefined') {
 		throw new NoApiUrlProvidedError()
 	}
@@ -85,7 +98,10 @@ export const checkAndSetApiUrl = (pUrl: string | undefined | null): Promise<stri
 					authStore.setAuthenticated(false)
 					authStore.setSession(null)
 				}
-				localStorage.setItem('API_URL', window.API_URL)
+				if (persistence === 'explicit') {
+					localStorage.setItem(API_URL_STORAGE_KEY, window.API_URL)
+					localStorage.setItem(API_URL_EXPLICIT_STORAGE_KEY, 'true')
+				}
 				return window.API_URL
 			}
 
