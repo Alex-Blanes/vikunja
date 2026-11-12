@@ -719,6 +719,13 @@ func registerAPIRoutes(a *echo.Group, noAuthRateLimit, refreshRateLimit echo.Mid
 	a.GET("/tasks/:projecttask", taskHandler.ReadOneWeb)
 	a.GET("/projects/:project/tasks/by-index/:index", taskHandler.ReadOneWeb, ResolveProjectIdentifier())
 	a.GET("/tasks", taskCollectionHandler.ReadAllWeb)
+	// Compatibility alias for clients written against the pre-2.0 API, where the
+	// task collection lived at /tasks/all (vikunja-mcp's filtering strategies and
+	// the Hermes vikunja skill still call it). Without it they fall through to
+	// /tasks/:projecttask, which parses "all" as a task ID and fails with
+	// ErrInvalidData. Echo matches static segments before parameterised ones, so
+	// this cannot shadow a real task ID.
+	a.GET("/tasks/all", taskCollectionHandler.ReadAllWeb)
 	a.DELETE("/tasks/:projecttask", taskHandler.DeleteWeb)
 	a.POST("/tasks/:projecttask", taskHandler.UpdateWeb)
 
