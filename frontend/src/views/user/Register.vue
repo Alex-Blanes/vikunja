@@ -54,6 +54,7 @@
 				type="text"
 				autocomplete="username"
 				:error="usernameError"
+				@keyup.enter="submit"
 				@focusout="validateUsername(); validateUsernameAfterFirst = true"
 				@keyup="handleUsernameKeyup"
 			/>
@@ -67,6 +68,7 @@
 				type="email"
 				:error="emailError"
 				autocomplete="email"
+				@keyup.enter="submit"
 				@focusout="validateEmail(); validateEmailAfterFirst = true"
 				@keyup="handleEmailKeyup"
 			/>
@@ -76,9 +78,10 @@
 					for="password"
 				>{{ $t('user.auth.password') }}</label>
 				<Password
+					v-model="credentials.password"
 					:validate-initially="validatePasswordInitially"
 					autocomplete="new-password"
-					@update:modelValue="v => credentials.password = v"
+					@submit="submit"
 				/>
 				<p
 					v-if="passwordError"
@@ -93,7 +96,7 @@
 				:loading="isLoading"
 				class="mie-2"
 				:disabled="!everythingValid"
-				type="submit"
+				@click="submit"
 			>
 				{{ $t('user.auth.createAccount') }}
 			</XButton>

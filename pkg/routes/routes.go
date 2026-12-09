@@ -92,6 +92,7 @@ import (
 	ws "code.vikunja.io/api/pkg/websocket"
 
 	"github.com/getsentry/sentry-go"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
 )
@@ -214,8 +215,9 @@ func setupSentry(e *echo.Echo) {
 	}))
 }
 
-// RegisterRoutes registers all routes for the application
-func RegisterRoutes(e *echo.Echo) {
+// RegisterRoutes registers all routes for the application.
+// The MCP module is returned with its tools unbuilt: building them costs too much for tests, which register routes per request.
+func RegisterRoutes(e *echo.Echo) *mcpmodule.Module {
 
 	// One instance keeps every BasicAuth route on the same failure budget.
 	noAuthRateLimit := unauthRateLimit()
@@ -227,12 +229,9 @@ func RegisterRoutes(e *echo.Echo) {
 		wkg := e.Group("/.well-known")
 		// Reserve the failure budget before bcrypt runs.
 		wkg.Use(basicAuthRateLimit)
-		wkg.Use(middleware.BasicAuth(caldav.BasicAuth))
-		wkg.Any("/caldav", caldav.PrincipalHandler)
-		wkg.Any("/caldav/", caldav.PrincipalHandler)
 		c := e.Group("/dav")
 		c.Use(basicAuthRateLimit)
-		registerCalDavRoutes(c)
+		caldav.RegisterRoutes(c, wkg)
 	}
 
 	// Feeds routes (Atom feed for user notifications)
@@ -288,11 +287,12 @@ func RegisterRoutes(e *echo.Echo) {
 	a2 := e.Group(apiv2.GroupPrefix)
 	// Share the BasicAuth failure budget with CalDAV and feeds.
 	a2.Use(pathScoped(func(p string) bool { return p == "/api/v2/notifications.atom" }, basicAuthRateLimit))
-	registerAPIRoutesV2(e, a2, noAuthRateLimit, refreshRateLimit)
+	mcp := registerAPIRoutesV2(e, a2, noAuthRateLimit, refreshRateLimit)
 
 	// Collect routes for API token permissions
 	// In Echo v5, we collect routes after registration using e.Router().Routes()
 	collectRoutesForAPITokens(e)
+	return mcp
 }
 
 // unauthenticatedAPIPaths contains paths that don't require JWT authentication
@@ -468,7 +468,7 @@ func gateV2AdminRoutes() echo.MiddlewareFunc {
 // registerAPIRoutesV2 wires the /api/v2 Echo group. Token middleware is
 // attached before any route so Huma's spec and Scalar docs share the
 // resource handlers' stack; unauthenticatedAPIPaths keeps them public.
-func registerAPIRoutesV2(e *echo.Echo, a *echo.Group, noAuthRateLimit, refreshRateLimit echo.MiddlewareFunc) {
+func registerAPIRoutesV2(e *echo.Echo, a *echo.Group, noAuthRateLimit, refreshRateLimit echo.MiddlewareFunc) *mcpmodule.Module {
 	a.Use(rejectFormBodies())
 	a.Use(noStoreCacheControl())
 	a.Use(SetupTokenMiddleware())
@@ -500,12 +500,10 @@ func registerAPIRoutesV2(e *echo.Echo, a *echo.Group, noAuthRateLimit, refreshRa
 
 	// Resources self-register via init(); RegisterAll runs them all + AutoPatch.
 	apiv2.RegisterAll(api)
-	m, err := mcpmodule.New(api, corsOriginAllowed)
-	if err != nil {
-		panic(err)
-	}
+	m := mcpmodule.New(api, corsOriginAllowed)
 	m.Register(a)
 	apiv2.RegisterMCPInfo(api, m.ConnectionInfo)
+	return m
 }
 
 func registerAPIRoutes(a *echo.Group, noAuthRateLimit, refreshRateLimit echo.MiddlewareFunc) {
@@ -1082,23 +1080,6 @@ func registerMigrations(m *echo.Group) {
 	csvFileMigrator.RegisterRoutes(m)
 }
 
-func registerCalDavRoutes(c *echo.Group) {
-
-	// Basic auth middleware
-	c.Use(middleware.BasicAuth(caldav.BasicAuth))
-
-	// THIS is the entry point for caldav clients, otherwise projects will show up double
-	c.Any("", caldav.EntryHandler)
-	c.Any("/", caldav.EntryHandler)
-	c.Any("/principals/*", caldav.PrincipalHandler)
-	c.Any("/principals/*/", caldav.PrincipalHandler)
-	c.Any("/projects", caldav.ProjectHandler)
-	c.Any("/projects/", caldav.ProjectHandler)
-	c.Any("/projects/:project", caldav.ProjectHandler)
-	c.Any("/projects/:project/", caldav.ProjectHandler)
-	c.Any("/projects/:project/:task", caldav.TaskHandler) // Mostly used for editing
-}
-
 // Never the raw URI: share hashes ride in the path and reset/confirm tokens in the query.
 func httpRequestLogger(httpLogger *slog.Logger) echo.MiddlewareFunc {
 	return middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{
@@ -1120,6 +1101,7 @@ func httpRequestLogger(httpLogger *slog.Logger) echo.MiddlewareFunc {
 				slog.Int("status", v.Status),
 				slog.Duration("latency", v.Latency),
 				slog.String("user_agent", v.UserAgent),
+				slog.String("auth", requestAuthKind(c)),
 			}
 			if v.Error != nil {
 				attrs = append(attrs, slog.String("err", v.Error.Error()))
@@ -1128,6 +1110,26 @@ func httpRequestLogger(httpLogger *slog.Logger) echo.MiddlewareFunc {
 			return nil
 		},
 	})
+}
+
+// Lets operators tell browser sessions, API automation and MCP clients apart.
+func requestAuthKind(c *echo.Context) string {
+	if c.Path() == mcpmodule.RoutePrefix || mcpmodule.IsLoopback(c.Request().Context()) {
+		return "mcp"
+	}
+	if c.Get("api_token") != nil {
+		return "api_token"
+	}
+	if c.Get("userBasicAuth") != nil {
+		return "caldav"
+	}
+	if token, ok := c.Get("user").(*jwt.Token); ok {
+		if auth.IsUserToken(token) {
+			return "session"
+		}
+		return "link_share"
+	}
+	return "none"
 }
 
 // Level by status so log.httplevel can filter successful requests out

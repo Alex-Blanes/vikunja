@@ -3163,6 +3163,12 @@ const docTemplate = `{
                         "name": "view",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "If set to ` + "`" + `count` + "`" + `, each bucket includes the number of tasks in it. Costs one query per bucket.",
+                        "name": "expand",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -3285,6 +3291,12 @@ const docTemplate = `{
                         "name": "view",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "If true, also returns tasks from all descendant subprojects the user can access. Their position in this view is stored separately from the one in their own project's views.",
+                        "name": "include_subprojects",
+                        "in": "query"
                     },
                     {
                         "type": "integer",
@@ -9478,7 +9490,7 @@ const docTemplate = `{
                     "minLength": 1
                 },
                 "token": {
-                    "description": "The actual api key. Only visible after creation.",
+                    "description": "The actual api key. Only visible upon creation or rotation.",
                     "type": "string"
                 }
             }
@@ -9493,7 +9505,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "count": {
-                    "description": "The number of tasks currently in this bucket",
+                    "description": "The number of tasks currently in this bucket. On the bucket list, only filled with expand=count.",
                     "type": "integer"
                 },
                 "created": {
@@ -9854,7 +9866,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "identifier": {
-                    "description": "The unique project short identifier. Used to build task identifiers.",
+                    "description": "The project short identifier, unique among the projects its creator can access. Used to build task identifiers.",
                     "type": "string",
                     "maxLength": 10,
                     "minLength": 0
@@ -9865,6 +9877,9 @@ const docTemplate = `{
                 },
                 "is_favorite": {
                     "description": "True if a project is a favorite. Favorite projects show up in a separate parent project. This value depends on the user making the call to the api.",
+                    "type": "boolean"
+                },
+                "is_shared": {
                     "type": "boolean"
                 },
                 "max_permission": {
@@ -10254,7 +10269,7 @@ const docTemplate = `{
                     }
                 },
                 "bucket_id": {
-                    "description": "The bucket id. Will only be populated when the task is accessed via a view with buckets.\nCan be used to move a task between buckets. In that case, the new bucket must be in the same view as the old one.",
+                    "description": "The bucket id. Populated for the view with buckets the task is read through.\nTask updates never move the task; use the task-bucket endpoint for that.",
                     "type": "integer"
                 },
                 "buckets": {
@@ -10500,6 +10515,9 @@ const docTemplate = `{
                 },
                 "filter_include_nulls": {
                     "description": "If set to true, the result will also include null values",
+                    "type": "boolean"
+                },
+                "include_subprojects": {
                     "type": "boolean"
                 },
                 "order_by": {

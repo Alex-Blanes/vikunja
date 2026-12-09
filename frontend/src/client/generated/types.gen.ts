@@ -36,7 +36,7 @@ export type ApiToken = {
      */
     title?: string;
     /**
-     * The cleartext api key. Returned only once, in the response to creating the token; never readable again.
+     * The cleartext api key. Returned only upon creation or rotation.
      */
     readonly token?: string;
 };
@@ -72,6 +72,21 @@ export type AdminSetPasswordBody = {
      * The new password. Max 72 bytes (a bcrypt limit), which may be fewer than 72 characters.
      */
     new_password?: string;
+};
+
+export type AdminSettingsUser = {
+    /**
+     * Resolved auth provider name (e.g. 'LDAP' or an OIDC provider), empty for local accounts.
+     */
+    readonly auth_provider?: string;
+    /**
+     * The numeric ID of the user.
+     */
+    readonly id?: number;
+    /**
+     * The user's username.
+     */
+    readonly username?: string;
 };
 
 export type AdminStatusPatchBody = {
@@ -142,6 +157,78 @@ export type AdminUser = {
      * The username of the user. Is always unique. For bot users it must start with the 'bot-' prefix.
      */
     username?: string;
+};
+
+export type AdminUserSettingsBody = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * Project a task is filed under when created without an explicit project.
+     */
+    default_project_id?: number;
+    /**
+     * If true, the user can be found when searching for their exact email.
+     */
+    discoverable_by_email?: boolean;
+    /**
+     * If true, this user can be found by their name or parts of it when searching.
+     */
+    discoverable_by_name?: boolean;
+    /**
+     * If enabled, sends email reminders of tasks to the user.
+     */
+    email_reminders_enabled?: boolean;
+    /**
+     * Additional settings links provided by the OpenID provider. Server-controlled.
+     */
+    readonly extra_settings_links?: {
+        [key: string]: unknown;
+    };
+    /**
+     * Arbitrary settings used only by the frontend. Any JSON value; stored and returned verbatim.
+     */
+    frontend_settings?: unknown;
+    /**
+     * The user's language.
+     */
+    language?: string;
+    /**
+     * The full name of the user.
+     */
+    name?: string;
+    /**
+     * If enabled, the user gets an email for their overdue tasks each morning.
+     */
+    overdue_tasks_reminders_enabled?: boolean;
+    /**
+     * The time the daily overdue-tasks summary is sent, as HH:MM.
+     */
+    overdue_tasks_reminders_time?: string;
+    /**
+     * The user's time zone, used to send task reminders in their local time.
+     */
+    timezone?: string;
+    /**
+     * The user these settings belong to.
+     */
+    readonly user?: AdminSettingsUser;
+    /**
+     * The day the week starts on: 0=sunday, 1=monday, … 6=saturday.
+     */
+    week_start?: number;
+};
+
+export type ApiTokenRotateBodyBody = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * The replacement API token secret.
+     */
+    readonly token: string;
 };
 
 export type AttachmentUploadError = {
@@ -1226,6 +1313,21 @@ export type MigrationStartedBodyBody = {
     readonly message?: string;
 };
 
+export type MigrationTokenBody = {
+    /**
+     * A URL to the JSON Schema for this object.
+     */
+    readonly $schema?: string;
+    /**
+     * An API key or access token for the instance.
+     */
+    token: string;
+    /**
+     * The base url of the instance to import from.
+     */
+    url: string;
+};
+
 export type OpenIdAuthInfo = {
     enabled?: boolean;
     providers?: Array<Provider> | null;
@@ -1656,7 +1758,7 @@ export type Project = {
      */
     readonly id?: number;
     /**
-     * The unique project short identifier. Used to build task identifiers (e.g. PROJ-123).
+     * The project short identifier, unique among the projects its creator can access. Used to build task identifiers (e.g. PROJ-123).
      */
     identifier?: string;
     /**
@@ -1667,6 +1769,10 @@ export type Project = {
      * Whether the project is a favorite of the requesting user. This value is per-user and depends on who makes the call.
      */
     is_favorite?: boolean;
+    /**
+     * Whether this project or one of its parent projects is shared with other users or teams. Link shares do not count.
+     */
+    readonly is_shared?: boolean;
     /**
      * The maximum permission the requesting user has on this project (0 = read, 1 = read/write, 2 = admin), or null when the permission was not computed for this response.
      */
@@ -1781,7 +1887,7 @@ export type ProjectReadBody = {
      */
     readonly id?: number;
     /**
-     * The unique project short identifier. Used to build task identifiers (e.g. PROJ-123).
+     * The project short identifier, unique among the projects its creator can access. Used to build task identifiers (e.g. PROJ-123).
      */
     identifier?: string;
     /**
@@ -1792,6 +1898,10 @@ export type ProjectReadBody = {
      * Whether the project is a favorite of the requesting user. This value is per-user and depends on who makes the call.
      */
     is_favorite?: boolean;
+    /**
+     * Whether this project or one of its parent projects is shared with other users or teams. Link shares do not count.
+     */
+    readonly is_shared?: boolean;
     /**
      * The maximum permission the requesting user has on this project (0 = read, 1 = read/write, 2 = admin), or null when the permission was not computed for this response.
      */
@@ -2276,15 +2386,15 @@ export type Task = {
      */
     readonly $schema?: string;
     /**
-     * The users assigned to this task. Read-only here; use the task-assignee endpoints to change assignments.
+     * The users assigned to this task. On write, users are matched by id and replace the current assignees.
      */
-    readonly assignees?: Array<User> | null;
+    assignees?: Array<User> | null;
     /**
      * The task's attachments. Read-only here; use the attachment endpoints to add or remove them.
      */
     readonly attachments?: Array<TaskAttachment> | null;
     /**
-     * The bucket the task is in. Only populated when the task is accessed via a view with buckets. To move a task between buckets, the new bucket must be in the same view as the old one.
+     * The bucket the task is in, for the view with buckets it is read through. Task updates do not move the task: they return its current bucket in the sent bucket's view, or 0 if it has none there. Use task-bucket-update (PUT /projects/{project}/views/{view}/buckets/{bucket}/tasks) to move it.
      */
     bucket_id?: number;
     /**
@@ -2486,12 +2596,13 @@ export type TaskCollection = {
      * If true, the result also includes tasks whose filtered field is null.
      */
     filter_include_nulls?: boolean;
+    include_subprojects?: boolean;
     /**
      * The order for each sort_by field, either asc or desc. Defaults to asc.
      */
     order_by?: Array<string> | null;
     /**
-     * A search term to match tasks by their title.
+     * A search term to match tasks by their title or description. A plain number also matches a task's number: either the index shown in the UI or the id from the task URL. "#12" only matches the index.
      */
     s?: string;
     /**
@@ -2591,7 +2702,7 @@ export type TaskPosition = {
      */
     position?: number;
     /**
-     * The id of the project view this position applies to. Positions are stored per view, so the same task has an independent position in each of its project's views.
+     * The id of the project view this position applies to. Positions are stored per view, so the same task has an independent position in each of its project's views. A view of an ancestor project (except kanban) is accepted too, for tasks listed there through include_subprojects.
      */
     project_view_id?: number;
     /**
@@ -2617,15 +2728,15 @@ export type TaskReadOneBody = {
      */
     readonly $schema?: string;
     /**
-     * The users assigned to this task. Read-only here; use the task-assignee endpoints to change assignments.
+     * The users assigned to this task. On write, users are matched by id and replace the current assignees.
      */
-    readonly assignees?: Array<User> | null;
+    assignees?: Array<User> | null;
     /**
      * The task's attachments. Read-only here; use the attachment endpoints to add or remove them.
      */
     readonly attachments?: Array<TaskAttachment> | null;
     /**
-     * The bucket the task is in. Only populated when the task is accessed via a view with buckets. To move a task between buckets, the new bucket must be in the same view as the old one.
+     * The bucket the task is in, for the view with buckets it is read through. Task updates do not move the task: they return its current bucket in the sent bucket's view, or 0 if it has none there. Use task-bucket-update (PUT /projects/{project}/views/{view}/buckets/{bucket}/tasks) to move it.
      */
     bucket_id?: number;
     /**
@@ -3034,6 +3145,10 @@ export type TimeEntry = {
      */
     start_time?: string;
     /**
+     * The attached task with its details. Omitted when there is no task or the caller cannot read it.
+     */
+    readonly task?: Task;
+    /**
      * The task this entry is attached to; 0 means none. At most one of task_id / project_id may be set. On update, omitting both keeps the current container; sending either replaces it.
      */
     task_id?: number;
@@ -3084,6 +3199,10 @@ export type TimeEntryReadBody = {
      * When the tracked time started.
      */
     start_time?: string;
+    /**
+     * The attached task with its details. Omitted when there is no task or the caller cannot read it.
+     */
+    readonly task?: Task;
     /**
      * The task this entry is attached to; 0 means none. At most one of task_id / project_id may be set. On update, omitting both keeps the current container; sending either replaces it.
      */
@@ -3263,7 +3382,7 @@ export type TrashedProject = {
      */
     readonly id?: number;
     /**
-     * The unique project short identifier. Used to build task identifiers (e.g. PROJ-123).
+     * The project short identifier, unique among the projects its creator can access. Used to build task identifiers (e.g. PROJ-123).
      */
     identifier?: string;
     /**
@@ -3274,6 +3393,10 @@ export type TrashedProject = {
      * Whether the project is a favorite of the requesting user. This value is per-user and depends on who makes the call.
      */
     is_favorite?: boolean;
+    /**
+     * Whether this project or one of its parent projects is shared with other users or teams. Link shares do not count.
+     */
+    readonly is_shared?: boolean;
     /**
      * The maximum permission the requesting user has on this project (0 = read, 1 = read/write, 2 = admin), or null when the permission was not computed for this response.
      */
@@ -3333,15 +3456,15 @@ export type TrashedSubProject = {
 
 export type TrashedTask = {
     /**
-     * The users assigned to this task. Read-only here; use the task-assignee endpoints to change assignments.
+     * The users assigned to this task. On write, users are matched by id and replace the current assignees.
      */
-    readonly assignees?: Array<User> | null;
+    assignees?: Array<User> | null;
     /**
      * The task's attachments. Read-only here; use the attachment endpoints to add or remove them.
      */
     readonly attachments?: Array<TaskAttachment> | null;
     /**
-     * The bucket the task is in. Only populated when the task is accessed via a view with buckets. To move a task between buckets, the new bucket must be in the same view as the old one.
+     * The bucket the task is in, for the view with buckets it is read through. Task updates do not move the task: they return its current bucket in the sent bucket's view, or 0 if it has none there. Use task-bucket-update (PUT /projects/{project}/views/{view}/buckets/{bucket}/tasks) to move it.
      */
     bucket_id?: number;
     /**
@@ -4107,6 +4230,53 @@ export type AdminUserWritable = {
     username?: string;
 };
 
+export type AdminUserSettingsBodyWritable = {
+    /**
+     * Project a task is filed under when created without an explicit project.
+     */
+    default_project_id?: number;
+    /**
+     * If true, the user can be found when searching for their exact email.
+     */
+    discoverable_by_email?: boolean;
+    /**
+     * If true, this user can be found by their name or parts of it when searching.
+     */
+    discoverable_by_name?: boolean;
+    /**
+     * If enabled, sends email reminders of tasks to the user.
+     */
+    email_reminders_enabled?: boolean;
+    /**
+     * Arbitrary settings used only by the frontend. Any JSON value; stored and returned verbatim.
+     */
+    frontend_settings?: unknown;
+    /**
+     * The user's language.
+     */
+    language?: string;
+    /**
+     * The full name of the user.
+     */
+    name?: string;
+    /**
+     * If enabled, the user gets an email for their overdue tasks each morning.
+     */
+    overdue_tasks_reminders_enabled?: boolean;
+    /**
+     * The time the daily overdue-tasks summary is sent, as HH:MM.
+     */
+    overdue_tasks_reminders_time?: string;
+    /**
+     * The user's time zone, used to send task reminders in their local time.
+     */
+    timezone?: string;
+    /**
+     * The day the week starts on: 0=sunday, 1=monday, … 6=saturday.
+     */
+    week_start?: number;
+};
+
 export type AttachmentUploadResultWritable = {
     /**
      * Per-file failures. A file that fails here does not fail the whole request; the others still upload.
@@ -4566,6 +4736,17 @@ export type MigrationMigrateBodyWritable = {
     state?: string;
 };
 
+export type MigrationTokenBodyWritable = {
+    /**
+     * An API key or access token for the instance.
+     */
+    token: string;
+    /**
+     * The base url of the instance to import from.
+     */
+    url: string;
+};
+
 export type OverviewWritable = {
     [key: string]: never;
 };
@@ -4808,7 +4989,7 @@ export type ProjectWritable = {
      */
     hex_color?: string;
     /**
-     * The unique project short identifier. Used to build task identifiers (e.g. PROJ-123).
+     * The project short identifier, unique among the projects its creator can access. Used to build task identifiers (e.g. PROJ-123).
      */
     identifier?: string;
     /**
@@ -4873,7 +5054,7 @@ export type ProjectReadBodyWritable = {
      */
     hex_color?: string;
     /**
-     * The unique project short identifier. Used to build task identifiers (e.g. PROJ-123).
+     * The project short identifier, unique among the projects its creator can access. Used to build task identifiers (e.g. PROJ-123).
      */
     identifier?: string;
     /**
@@ -5055,7 +5236,11 @@ export type SavedFilterReadBodyWritable = {
 
 export type TaskWritable = {
     /**
-     * The bucket the task is in. Only populated when the task is accessed via a view with buckets. To move a task between buckets, the new bucket must be in the same view as the old one.
+     * The users assigned to this task. On write, users are matched by id and replace the current assignees.
+     */
+    assignees?: Array<UserWritable> | null;
+    /**
+     * The bucket the task is in, for the view with buckets it is read through. Task updates do not move the task: they return its current bucket in the sent bucket's view, or 0 if it has none there. Use task-bucket-update (PUT /projects/{project}/views/{view}/buckets/{bucket}/tasks) to move it.
      */
     bucket_id?: number;
     /**
@@ -5149,14 +5334,18 @@ export type TaskPositionWritable = {
      */
     position?: number;
     /**
-     * The id of the project view this position applies to. Positions are stored per view, so the same task has an independent position in each of its project's views.
+     * The id of the project view this position applies to. Positions are stored per view, so the same task has an independent position in each of its project's views. A view of an ancestor project (except kanban) is accepted too, for tasks listed there through include_subprojects.
      */
     project_view_id?: number;
 };
 
 export type TaskReadOneBodyWritable = {
     /**
-     * The bucket the task is in. Only populated when the task is accessed via a view with buckets. To move a task between buckets, the new bucket must be in the same view as the old one.
+     * The users assigned to this task. On write, users are matched by id and replace the current assignees.
+     */
+    assignees?: Array<UserWritable> | null;
+    /**
+     * The bucket the task is in, for the view with buckets it is read through. Task updates do not move the task: they return its current bucket in the sent bucket's view, or 0 if it has none there. Use task-bucket-update (PUT /projects/{project}/views/{view}/buckets/{bucket}/tasks) to move it.
      */
     bucket_id?: number;
     /**
@@ -5386,7 +5575,7 @@ export type TrashedProjectWritable = {
      */
     hex_color?: string;
     /**
-     * The unique project short identifier. Used to build task identifiers (e.g. PROJ-123).
+     * The project short identifier, unique among the projects its creator can access. Used to build task identifiers (e.g. PROJ-123).
      */
     identifier?: string;
     /**
@@ -5413,7 +5602,11 @@ export type TrashedProjectWritable = {
 
 export type TrashedTaskWritable = {
     /**
-     * The bucket the task is in. Only populated when the task is accessed via a view with buckets. To move a task between buckets, the new bucket must be in the same view as the old one.
+     * The users assigned to this task. On write, users are matched by id and replace the current assignees.
+     */
+    assignees?: Array<UserWritable> | null;
+    /**
+     * The bucket the task is in, for the view with buckets it is read through. Task updates do not move the task: they return its current bucket in the sent bucket's view, or 0 if it has none there. Use task-bucket-update (PUT /projects/{project}/views/{view}/buckets/{bucket}/tasks) to move it.
      */
     bucket_id?: number;
     /**
@@ -6236,6 +6429,96 @@ export type AdminUsersPasswordResetEmailResponses = {
 };
 
 export type AdminUsersPasswordResetEmailResponse = AdminUsersPasswordResetEmailResponses[keyof AdminUsersPasswordResetEmailResponses];
+
+export type AdminUsersSettingsReadData = {
+    body?: never;
+    path: {
+        /**
+         * The numeric ID of the user.
+         */
+        id: number;
+    };
+    query?: never;
+    url: '/admin/users/{id}/settings/general';
+};
+
+export type AdminUsersSettingsReadErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type AdminUsersSettingsReadError = AdminUsersSettingsReadErrors[keyof AdminUsersSettingsReadErrors];
+
+export type AdminUsersSettingsReadResponses = {
+    /**
+     * OK
+     */
+    200: AdminUserSettingsBody;
+};
+
+export type AdminUsersSettingsReadResponse = AdminUsersSettingsReadResponses[keyof AdminUsersSettingsReadResponses];
+
+export type PatchAdminUsersSettingsReadData = {
+    body: Array<JsonPatchOp> | null;
+    path: {
+        /**
+         * The numeric ID of the user.
+         */
+        id: number;
+    };
+    query?: never;
+    url: '/admin/users/{id}/settings/general';
+};
+
+export type PatchAdminUsersSettingsReadErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type PatchAdminUsersSettingsReadError = PatchAdminUsersSettingsReadErrors[keyof PatchAdminUsersSettingsReadErrors];
+
+export type PatchAdminUsersSettingsReadResponses = {
+    /**
+     * OK
+     */
+    200: AdminUserSettingsBody;
+};
+
+export type PatchAdminUsersSettingsReadResponse = PatchAdminUsersSettingsReadResponses[keyof PatchAdminUsersSettingsReadResponses];
+
+export type AdminUsersSettingsUpdateData = {
+    body: AdminUserSettingsBodyWritable;
+    path: {
+        /**
+         * The numeric ID of the user.
+         */
+        id: number;
+    };
+    query?: never;
+    url: '/admin/users/{id}/settings/general';
+};
+
+export type AdminUsersSettingsUpdateErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type AdminUsersSettingsUpdateError = AdminUsersSettingsUpdateErrors[keyof AdminUsersSettingsUpdateErrors];
+
+export type AdminUsersSettingsUpdateResponses = {
+    /**
+     * OK
+     */
+    200: AdminUserSettingsBody;
+};
+
+export type AdminUsersSettingsUpdateResponse = AdminUsersSettingsUpdateResponses[keyof AdminUsersSettingsUpdateResponses];
 
 export type AdminUsersPatchStatusData = {
     body: AdminStatusPatchBodyWritable;
@@ -7075,6 +7358,56 @@ export type MigrationCsvStatusResponses = {
 };
 
 export type MigrationCsvStatusResponse = MigrationCsvStatusResponses[keyof MigrationCsvStatusResponses];
+
+export type MigrationKaneoMigrateData = {
+    body: MigrationTokenBodyWritable;
+    path?: never;
+    query?: never;
+    url: '/migration/kaneo/migrate';
+};
+
+export type MigrationKaneoMigrateErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type MigrationKaneoMigrateError = MigrationKaneoMigrateErrors[keyof MigrationKaneoMigrateErrors];
+
+export type MigrationKaneoMigrateResponses = {
+    /**
+     * OK
+     */
+    200: MigrationStartedBodyBody;
+};
+
+export type MigrationKaneoMigrateResponse = MigrationKaneoMigrateResponses[keyof MigrationKaneoMigrateResponses];
+
+export type MigrationKaneoStatusData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/migration/kaneo/status';
+};
+
+export type MigrationKaneoStatusErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type MigrationKaneoStatusError = MigrationKaneoStatusErrors[keyof MigrationKaneoStatusErrors];
+
+export type MigrationKaneoStatusResponses = {
+    /**
+     * OK
+     */
+    200: Status;
+};
+
+export type MigrationKaneoStatusResponse = MigrationKaneoStatusResponses[keyof MigrationKaneoStatusResponses];
 
 export type MigrationMicrosoftTodoAuthData = {
     body?: never;
@@ -8456,6 +8789,10 @@ export type ProjectTasksListData = {
          */
         filter_include_nulls?: boolean;
         /**
+         * If true, also returns tasks from all descendant subprojects the user can access. Ignored outside a concrete project, in kanban views and for link shares. Their position in this view is stored separately from the one in their own project's views.
+         */
+        include_subprojects?: boolean;
+        /**
          * Fields to sort by (e.g. done, priority). Repeatable; pair positionally with order_by. The special value relevance sorts by search relevance (most relevant first, requires s; ignored when the database cannot score the query).
          */
         sort_by?: Array<string> | null;
@@ -9107,6 +9444,10 @@ export type BucketsListData = {
     };
     query?: {
         /**
+         * If set to "count", each bucket includes the number of tasks in it (count).
+         */
+        expand?: 'count';
+        /**
          * 1-based page number.
          */
         page?: number;
@@ -9205,6 +9546,10 @@ export type ProjectViewBucketsTasksListData = {
          * If true, also include tasks whose filtered field is null.
          */
         filter_include_nulls?: boolean;
+        /**
+         * If true, also returns tasks from all descendant subprojects the user can access. Ignored outside a concrete project, in kanban views and for link shares. Their position in this view is stored separately from the one in their own project's views.
+         */
+        include_subprojects?: boolean;
         /**
          * Fields to sort by (e.g. done, priority). Repeatable; pair positionally with order_by. The special value relevance sorts by search relevance (most relevant first, requires s; ignored when the database cannot score the query).
          */
@@ -9367,6 +9712,10 @@ export type ProjectViewTasksListData = {
          * If true, also include tasks whose filtered field is null.
          */
         filter_include_nulls?: boolean;
+        /**
+         * If true, also returns tasks from all descendant subprojects the user can access. Ignored outside a concrete project, in kanban views and for link shares. Their position in this view is stored separately from the one in their own project's views.
+         */
+        include_subprojects?: boolean;
         /**
          * Fields to sort by (e.g. done, priority). Repeatable; pair positionally with order_by. The special value relevance sorts by search relevance (most relevant first, requires s; ignored when the database cannot score the query).
          */
@@ -9708,6 +10057,10 @@ export type TasksListData = {
          * If true, also include tasks whose filtered field is null.
          */
         filter_include_nulls?: boolean;
+        /**
+         * If true, also returns tasks from all descendant subprojects the user can access. Ignored outside a concrete project, in kanban views and for link shares. Their position in this view is stored separately from the one in their own project's views.
+         */
+        include_subprojects?: boolean;
         /**
          * Fields to sort by (e.g. done, priority). Repeatable; pair positionally with order_by. The special value relevance sorts by search relevance (most relevant first, requires s; ignored when the database cannot score the query).
          */
@@ -11594,6 +11947,33 @@ export type TokensDeleteResponses = {
 };
 
 export type TokensDeleteResponse = TokensDeleteResponses[keyof TokensDeleteResponses];
+
+export type TokensRotateData = {
+    body?: never;
+    path: {
+        id: number;
+    };
+    query?: never;
+    url: '/tokens/{id}/rotate';
+};
+
+export type TokensRotateErrors = {
+    /**
+     * Error
+     */
+    default: VikunjaErrorModel;
+};
+
+export type TokensRotateError = TokensRotateErrors[keyof TokensRotateErrors];
+
+export type TokensRotateResponses = {
+    /**
+     * OK
+     */
+    200: ApiTokenRotateBodyBody;
+};
+
+export type TokensRotateResponse = TokensRotateResponses[keyof TokensRotateResponses];
 
 export type UserShowData = {
     body?: never;
